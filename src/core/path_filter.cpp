@@ -1,11 +1,11 @@
 #include "kestrel/path_filter.hpp"
 
-#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -93,6 +93,10 @@ std::string read_env_utf8(const char* name) {
 }
 #endif
 
+bool is_sep(char ch) noexcept {
+    return ch == '\\' || ch == '/';
+}
+
 bool has_prefix_boundary(std::string_view normalized_path,
                          std::string_view normalized_prefix) noexcept {
     if (normalized_prefix.empty() || normalized_path.size() < normalized_prefix.size()) {
@@ -111,7 +115,8 @@ bool has_prefix_boundary(std::string_view normalized_path,
 }
 
 bool contains_dir_component(std::string_view normalized_path,
-                            std::string_view normalized_dir_name) noexcept {
+                            std::string_view normalized_dir_name,
+                            bool include_leaf) noexcept {
     if (normalized_dir_name.empty() || normalized_path.empty()) {
         return false;
     }
@@ -119,15 +124,18 @@ bool contains_dir_component(std::string_view normalized_path,
     std::size_t start = 0;
     while (start < normalized_path.size()) {
         const std::size_t sep = normalized_path.find('\\', start);
-        const std::size_t end =
-            (sep == std::string_view::npos) ? normalized_path.size() : sep;
+        const bool is_leaf = (sep == std::string_view::npos);
+        if (is_leaf && !include_leaf) {
+            break;
+        }
+        const std::size_t end = is_leaf ? normalized_path.size() : sep;
         if (end > start) {
             const std::string_view segment = normalized_path.substr(start, end - start);
             if (segment == normalized_dir_name) {
                 return true;
             }
         }
-        if (sep == std::string_view::npos) {
+        if (is_leaf) {
             break;
         }
         start = sep + 1;
@@ -186,44 +194,80 @@ std::string normalize_windows_path(std::string_view path) {
         return {};
     }
 
-    std::string out;
-    out.reserve(path.size());
-
-    std::size_t i = 0;
-    // Preserve leading UNC double backslash ("\\server\share").
-    if (path.size() >= 2 &&
-        (path[0] == '\\' || path[0] == '/') &&
-        (path[1] == '\\' || path[1] == '/')) {
-        out.append("\\\\");
-        i = 2;
-        while (i < path.size() && (path[i] == '\\' || path[i] == '/')) {
-            ++i;
-        }
+    // First unify separators in a working copy only for prefix detection.
+    std::string temp;
+    temp.reserve(path.size());
+    for (char ch : path) {
+        temp.push_back(is_sep(ch) ? '\\' : ascii_lower(ch));
     }
 
-    bool prev_sep = false;
-    for (; i < path.size(); ++i) {
-        const char ch = path[i];
-        if (ch == '/' || ch == '\\') {
-            if (!prev_sep) {
-                out.push_back('\\');
-                prev_sep = true;
+    std::string_view sv = temp;
+    std::string root;
+    bool is_absolute = false;
+
+    // Strip Win32 extended-length prefix: "\\?\UNC\" -> "\\", "\\?\" -> "".
+    if (sv.size() >= 8 && sv.substr(0, 8) == R"(\\?\unc\)") {
+        sv.remove_prefix(8);
+        root = R"(\\)";
+        is_absolute = true;
+    } else if (sv.size() >= 4 && sv.substr(0, 4) == R"(\\?\)") {
+        sv.remove_prefix(4);
+    }
+
+    if (root.empty() && sv.size() >= 2 && sv[0] == '\\' && sv[1] == '\\') {
+        root = R"(\\)";
+        sv.remove_prefix(2);
+        is_absolute = true;
+    } else if (root.empty() && sv.size() >= 2 &&
+               sv[0] >= 'a' && sv[0] <= 'z' && sv[1] == ':') {
+        root.assign(sv.substr(0, 2));
+        sv.remove_prefix(2);
+        if (!sv.empty() && sv[0] == '\\') {
+            root.push_back('\\');
+            sv.remove_prefix(1);
+            is_absolute = true;
+        }
+    } else if (root.empty() && !sv.empty() && sv[0] == '\\') {
+        root = R"(\)";
+        sv.remove_prefix(1);
+        is_absolute = true;
+    }
+
+    std::vector<std::string_view> segments;
+    std::size_t pos = 0;
+    while (pos < sv.size()) {
+        while (pos < sv.size() && sv[pos] == '\\') {
+            ++pos;
+        }
+        if (pos >= sv.size()) {
+            break;
+        }
+        const std::size_t next = sv.find('\\', pos);
+        const std::size_t end = (next == std::string_view::npos) ? sv.size() : next;
+        const std::string_view seg = sv.substr(pos, end - pos);
+        if (seg == ".") {
+            // Skip current-directory segment.
+        } else if (seg == "..") {
+            if (!segments.empty() && segments.back() != "..") {
+                segments.pop_back();
+            } else if (!is_absolute) {
+                segments.push_back(seg);
             }
         } else {
-            out.push_back(ascii_lower(ch));
-            prev_sep = false;
+            segments.push_back(seg);
         }
+        if (next == std::string_view::npos) {
+            break;
+        }
+        pos = next + 1;
     }
 
-    // Strip trailing '\', except for drive roots like "c:\" or UNC root "\\".
-    while (out.size() > 1 && out.back() == '\\') {
-        if (out.size() == 3 && out[1] == ':') {
-            break;
+    std::string out = std::move(root);
+    for (std::size_t i = 0; i < segments.size(); ++i) {
+        if (i > 0) {
+            out.push_back('\\');
         }
-        if (out.size() == 2 && out[0] == '\\' && out[1] == '\\') {
-            break;
-        }
-        out.pop_back();
+        out.append(segments[i]);
     }
 
     return out;
@@ -253,10 +297,13 @@ void PathFilter::rebuild_cache() {
     }
 }
 
-bool PathFilter::should_exclude(std::string_view path) const {
+bool PathFilter::should_exclude(std::string_view path, bool is_directory) const {
     if (path.empty()) {
         return false;
     }
+
+    const bool has_trailing_sep = is_sep(path.back());
+    const bool include_leaf = is_directory || has_trailing_sep;
 
     const std::string normalized = normalize_windows_path(path);
     for (const auto& prefix : normalized_prefixes_) {
@@ -266,7 +313,7 @@ bool PathFilter::should_exclude(std::string_view path) const {
     }
 
     for (const auto& dir_name : normalized_dir_names_) {
-        if (contains_dir_component(normalized, dir_name)) {
+        if (contains_dir_component(normalized, dir_name, include_leaf)) {
             return true;
         }
     }
@@ -285,12 +332,23 @@ bool PathFilter::load_ignore_file(std::string_view file_path) {
     }
 
     std::string line;
+    bool first_line = true;
     while (std::getline(in, line)) {
-        const std::string_view trimmed = trim_ascii_whitespace(line);
+        std::string_view sv = line;
+        if (first_line) {
+            first_line = false;
+            // Strip UTF-8 BOM if present.
+            if (sv.size() >= 3 &&
+                static_cast<unsigned char>(sv[0]) == 0xEF &&
+                static_cast<unsigned char>(sv[1]) == 0xBB &&
+                static_cast<unsigned char>(sv[2]) == 0xBF) {
+                sv.remove_prefix(3);
+            }
+        }
+        const std::string_view trimmed = trim_ascii_whitespace(sv);
         if (trimmed.empty() || trimmed.front() == '#') {
             continue;
         }
-        // Treat entries containing path separators (e.g. "D:\TempCache\") as prefix rules.
         if (trimmed.find('\\') != std::string_view::npos ||
             trimmed.find('/') != std::string_view::npos) {
             config_.excluded_prefixes.emplace_back(trimmed);
