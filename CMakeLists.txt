@@ -14,6 +14,7 @@ option(KESTREL_BUILD_TESTS "Build Kestrel unit tests" ON)
 
 # --- Core static library ---
 add_library(kestrel_core STATIC
+    src/core/tokenizer.cpp
     src/core/version.cpp
 )
 target_include_directories(kestrel_core
@@ -59,6 +60,7 @@ if(KESTREL_BUILD_TESTS)
 
     add_executable(kestrel_tests
         tests/smoke_test.cpp
+        tests/tokenizer_test.cpp
     )
     target_link_libraries(kestrel_tests
         PRIVATE
