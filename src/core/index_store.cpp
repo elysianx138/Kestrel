@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace kestrel {
@@ -25,13 +27,16 @@ std::string to_ascii_lower(std::string_view input) {
     return out;
 }
 
+bool is_ascii_ws(char ch) noexcept {
+    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' ||
+           ch == '\v' || ch == '\f';
+}
+
 std::string trim_whitespace(std::string_view s) {
-    while (!s.empty() &&
-           (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
+    while (!s.empty() && is_ascii_ws(s.front())) {
         s.remove_prefix(1);
     }
-    while (!s.empty() &&
-           (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
+    while (!s.empty() && is_ascii_ws(s.back())) {
         s.remove_suffix(1);
     }
     return std::string(s);
@@ -74,11 +79,19 @@ std::string build_fts_match_query(std::string_view query) {
         return {};
     }
     std::string expr;
-    for (std::size_t i = 0; i < tokens.size(); ++i) {
-        if (i > 0) {
+    std::unordered_set<std::string> seen;
+    seen.reserve(tokens.size());
+    bool first = true;
+    for (const auto& token : tokens) {
+        std::string encoded = encode_token_hex(token);
+        if (!seen.insert(encoded).second) {
+            continue;
+        }
+        if (!first) {
             expr.append(" AND ");
         }
-        expr.append(encode_token_hex(tokens[i]));
+        first = false;
+        expr.append(encoded);
     }
     return expr;
 }
@@ -249,24 +262,27 @@ bool IndexStore::upsert_file_no_tx(const FileRecord& record, std::string* error_
         "    kind = excluded.kind "
         "RETURNING id;";
 
-    StmtGuard upsert;
-    if (sqlite3_prepare_v2(db_, kUpsertFileSql, -1, &upsert.stmt, nullptr) != SQLITE_OK) {
-        set_error(error_out, sqlite3_errmsg(db_));
-        return false;
-    }
+    sqlite3_int64 rowid = 0;
+    {
+        StmtGuard upsert;
+        if (sqlite3_prepare_v2(db_, kUpsertFileSql, -1, &upsert.stmt, nullptr) != SQLITE_OK) {
+            set_error(error_out, sqlite3_errmsg(db_));
+            return false;
+        }
 
-    sqlite3_bind_text(upsert.stmt, 1, record.path.data(), static_cast<int>(record.path.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(upsert.stmt, 2, record.filename.data(), static_cast<int>(record.filename.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(upsert.stmt, 3, record.ext.data(), static_cast<int>(record.ext.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int64(upsert.stmt, 4, record.size);
-    sqlite3_bind_int64(upsert.stmt, 5, record.mtime);
-    sqlite3_bind_text(upsert.stmt, 6, record.kind.data(), static_cast<int>(record.kind.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_text(upsert.stmt, 1, record.path.data(), static_cast<int>(record.path.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_text(upsert.stmt, 2, record.filename.data(), static_cast<int>(record.filename.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_text(upsert.stmt, 3, record.ext.data(), static_cast<int>(record.ext.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_int64(upsert.stmt, 4, record.size);
+        sqlite3_bind_int64(upsert.stmt, 5, record.mtime);
+        sqlite3_bind_text(upsert.stmt, 6, record.kind.data(), static_cast<int>(record.kind.size()), SQLITE_TRANSIENT);
 
-    if (sqlite3_step(upsert.stmt) != SQLITE_ROW) {
-        set_error(error_out, sqlite3_errmsg(db_));
-        return false;
+        if (sqlite3_step(upsert.stmt) != SQLITE_ROW) {
+            set_error(error_out, sqlite3_errmsg(db_));
+            return false;
+        }
+        rowid = sqlite3_column_int64(upsert.stmt, 0);
     }
-    const sqlite3_int64 rowid = sqlite3_column_int64(upsert.stmt, 0);
 
     StmtGuard del_fts;
     if (sqlite3_prepare_v2(db_, "DELETE FROM files_fts WHERE rowid = ?1;", -1, &del_fts.stmt, nullptr) != SQLITE_OK) {
@@ -418,15 +434,22 @@ std::vector<SearchHit> IndexStore::search(std::string_view query,
         return {};
     }
 
-    // Fetch a slightly wider candidate pool from FTS5 so lexical re-ranking
-    // puts exact/prefix filename matches strictly ahead of path hits.
-    const std::size_t candidate_limit = std::max(limit * 4, static_cast<std::size_t>(200));
+    // Guard limit * 4 against size_t / sqlite3_int64 overflow.
+    static constexpr std::size_t kMinCandidates = 200;
+    static constexpr std::size_t kMaxCandidates =
+        static_cast<std::size_t>(std::numeric_limits<sqlite3_int64>::max());
+    const std::size_t scaled_limit =
+        (limit > kMaxCandidates / 4) ? kMaxCandidates : limit * 4;
+    const std::size_t candidate_limit = std::max(scaled_limit, kMinCandidates);
 
+    // Order by BM25 with filename weighted higher than path so exact/prefix filename
+    // matches are prioritized ahead of path-only hits before C++ lexical re-ranking.
     static constexpr const char* kSearchSql =
         "SELECT f.path, f.filename, f.ext, f.size, f.mtime, f.kind "
         "FROM files_fts "
         "JOIN files f ON f.id = files_fts.rowid "
         "WHERE files_fts MATCH ?1 "
+        "ORDER BY bm25(files_fts, 10.0, 1.0) "
         "LIMIT ?2;";
 
     StmtGuard stmt;
@@ -441,7 +464,8 @@ std::vector<SearchHit> IndexStore::search(std::string_view query,
     const std::string query_lower = to_ascii_lower(trimmed);
     std::vector<SearchHit> hits;
 
-    while (sqlite3_step(stmt.stmt) == SQLITE_ROW) {
+    int rc = SQLITE_OK;
+    while ((rc = sqlite3_step(stmt.stmt)) == SQLITE_ROW) {
         FileRecord rec;
         auto col_text = [&](int col) -> std::string {
             const unsigned char* text = sqlite3_column_text(stmt.stmt, col);
@@ -462,6 +486,10 @@ std::vector<SearchHit> IndexStore::search(std::string_view query,
         hit.match_rank = compute_match_rank(rec, query_lower);
         hit.file = std::move(rec);
         hits.push_back(std::move(hit));
+    }
+    if (rc != SQLITE_DONE) {
+        set_error(error_out, sqlite3_errmsg(db_));
+        return {};
     }
 
     std::sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) {

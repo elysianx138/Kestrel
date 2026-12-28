@@ -105,3 +105,34 @@ TEST(IndexStoreTest, QueryLatencyUnderFiveMillisecondsOnTenThousandFiles) {
     ASSERT_EQ(hits.size(), 1u) << err;
     EXPECT_LT(elapsed_us, 5000) << "Query took " << elapsed_us << " us (budget: < 5000 us)";
 }
+
+TEST(IndexStoreTest, ExactFilenameMatchRanksFirstEvenAfterManyPathMatches) {
+    kestrel::IndexStore store;
+    std::string err;
+    ASSERT_TRUE(store.open(":memory:", &err)) << err;
+
+    std::vector<kestrel::FileRecord> batch;
+    batch.reserve(251);
+    for (int i = 0; i < 250; ++i) {
+        const std::string name = "other_" + std::to_string(i) + ".txt";
+        batch.push_back({R"(D:\needle_dir\)" + name, name, ".txt", 10, i, "doc"});
+    }
+    batch.push_back({R"(D:\Docs\needle)", "needle", "", 42, 1, "file"});
+    ASSERT_TRUE(store.upsert_files(batch, &err)) << err;
+
+    const auto hits = store.search("needle", 10, &err);
+    ASSERT_FALSE(hits.empty()) << err;
+    EXPECT_EQ(hits[0].file.filename, "needle");
+    EXPECT_EQ(hits[0].match_rank, 0);
+}
+
+TEST(IndexStoreTest, RepeatedBigramsMatchDeterministically) {
+    kestrel::IndexStore store;
+    std::string err;
+    ASSERT_TRUE(store.open(":memory:", &err)) << err;
+    ASSERT_TRUE(store.upsert_file({R"(D:\Docs\aaaa_note.txt)", "aaaa_note.txt", ".txt", 5, 1, "doc"}, &err)) << err;
+
+    const auto hits = store.search("aaaa", 10, &err);
+    ASSERT_EQ(hits.size(), 1u) << err;
+    EXPECT_EQ(hits[0].file.filename, "aaaa_note.txt");
+}
