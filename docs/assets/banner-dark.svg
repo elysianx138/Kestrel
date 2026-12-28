@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 160" fill="none">
+  <defs>
+    <linearGradient id="icon-bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="kestrel-red" x1="5" y1="8" x2="43" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5A5F"/>
+      <stop offset="55%" stop-color="#EF4444"/>
+      <stop offset="100%" stop-color="#B91C1C"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(316, 18)">
+    <rect width="48" height="48" rx="12" fill="url(#icon-bg)"/>
+    <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="11.25" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+    <path d="M5.00 12.10 L8.70 15.36 L12.58 18.18 L17.34 20.91 L21.05 22.50 L24.13 23.38 L26.07 23.74 L28.19 23.91 L34.62 23.91 L37.27 24.53 L39.83 25.68 L40.80 26.47 L41.24 27.44 L42.38 28.50 L42.65 28.85 L43.00 29.91 L43.00 30.79 L42.82 31.41 L42.29 32.29 L42.12 32.20 L42.12 31.58 L41.41 30.70 L40.62 30.35 L40.00 30.35 L38.77 30.26 L36.74 30.70 L36.74 30.52 L37.97 29.29 L38.68 28.76 L39.74 28.32 L39.83 28.14 L37.71 27.17 L37.36 27.17 L37.18 27.00 L35.95 26.65 L33.48 26.29 L31.98 26.29 L30.48 26.47 L26.25 27.44 L23.34 27.53 L20.25 27.00 L19.11 26.65 L16.73 25.59 L14.52 24.26 L12.58 22.77 L9.50 19.59 L8.00 17.65 L6.59 15.45 Z" fill="url(#kestrel-red)"/>
+    <path d="M16.11 13.42 L18.93 15.98 L22.90 18.71 L25.63 20.21 L28.19 21.35 L30.48 22.24 L33.74 23.21 L34.18 23.38 L33.39 23.29 L29.86 23.03 L27.31 22.59 L25.37 22.06 L22.55 20.83 L20.43 19.33 L18.67 17.56 L17.17 15.54 Z" fill="url(#kestrel-red)"/>
+    <path d="M34.71 27.35 L35.86 27.53 L36.39 28.06 L37.00 28.06 L36.83 28.23 L36.30 28.50 L35.59 28.50 L34.80 27.88 Z" fill="url(#kestrel-red)"/>
+    <path d="M31.45 29.20 L34.36 29.29 L36.48 29.91 L33.21 30.97 L30.39 32.55 L27.57 33.79 L26.51 33.96 L26.25 34.14 L24.31 34.40 L16.02 34.40 L12.14 34.84 L9.85 35.20 L9.58 35.37 L8.26 35.55 L8.09 35.73 L7.12 35.90 L8.17 35.37 L11.26 34.40 L11.44 34.23 L11.88 34.23 L12.14 34.05 L15.58 33.26 L19.02 32.82 L19.37 32.64 L21.05 32.46 L23.87 31.85 L26.51 30.88 L28.45 29.91 L30.48 29.29 Z" fill="url(#kestrel-red)"/>
+    <text x="62" y="37" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="40" font-weight="800" letter-spacing="-1.4">Kestrel</text>
+  </g>
+
+  <text x="420" y="102" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="-0.3" fill="#F8FAFC">
+    Fast, Local-First Search for <tspan fill="#F87171">Windows</tspan>
+  </text>
+  <text x="420" y="130" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#94A3B8">
+    Files, Full-Text &amp; Offline Screenshot OCR · Native C++20 · Zero-UI
+  </text>
+</svg>

@@ -1,0 +1,19 @@
+# Build artifacts (skipped in PR reviews per AGENTS.md)
+build/
+out/
+dist/
+cmake-build-*/
+
+# IDE & Editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Local runtime & index files
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.tmp
