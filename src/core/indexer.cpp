@@ -123,13 +123,31 @@ IndexStats index_directory(std::string_view root_dir,
         return stats;
     }
 
-    const std::filesystem::path root = path_from_utf8(root_dir);
+    std::filesystem::path root = path_from_utf8(root_dir);
     std::error_code ec;
     if (!std::filesystem::exists(root, ec) || !std::filesystem::is_directory(root, ec)) {
         if (error_out != nullptr) {
             *error_out = "Directory does not exist or is not accessible: " + std::string(root_dir);
         }
         ++stats.errors;
+        return stats;
+    }
+
+    // Canonicalize to an absolute path so relative inputs (e.g. ".") match
+    // canonical system prefix exclusions and never create duplicate records.
+    std::error_code canon_ec;
+    std::filesystem::path abs_root = std::filesystem::weakly_canonical(root, canon_ec);
+    if (canon_ec) {
+        canon_ec.clear();
+        abs_root = std::filesystem::absolute(root, canon_ec);
+    }
+    if (!canon_ec) {
+        root = std::move(abs_root);
+    }
+
+    // Check root directory itself since recursive_directory_iterator only yields descendants.
+    if (filter.should_exclude(path_to_utf8(root), /*is_directory=*/true)) {
+        ++stats.skipped;
         return stats;
     }
 

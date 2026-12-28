@@ -3,10 +3,13 @@
 #include "kestrel/path_filter.hpp"
 #include "kestrel/version.hpp"
 
+#include <charconv>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #ifdef _WIN32
@@ -153,13 +156,14 @@ int cmd_search(const std::vector<std::string>& args) {
         if (args[i] == "--db" && i + 1 < args.size()) {
             db_path = args[++i];
         } else if (args[i] == "--limit" && i + 1 < args.size()) {
-            char* end = nullptr;
-            const long parsed = std::strtol(args[++i].c_str(), &end, 10);
-            if (end == nullptr || *end != '\0' || parsed <= 0) {
-                std::cerr << "Error: --limit must be a positive integer\n";
+            const std::string_view raw = args[++i];
+            std::size_t parsed = 0;
+            const auto [ptr, ec] = std::from_chars(raw.data(), raw.data() + raw.size(), parsed);
+            if (raw.empty() || ec != std::errc{} || ptr != raw.data() + raw.size() || parsed == 0) {
+                std::cerr << "Error: --limit must be a positive integer within range\n";
                 return 1;
             }
-            limit = static_cast<std::size_t>(parsed);
+            limit = parsed;
         } else if (args[i] == "--json") {
             json_output = true;
         } else {
