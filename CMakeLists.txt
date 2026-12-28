@@ -38,6 +38,7 @@ target_compile_definitions(sqlite3
 # --- Core static library ---
 add_library(kestrel_core STATIC
     src/core/index_store.cpp
+    src/core/indexer.cpp
     src/core/path_filter.cpp
     src/core/tokenizer.cpp
     src/core/version.cpp
@@ -89,6 +90,7 @@ if(KESTREL_BUILD_TESTS)
 
     add_executable(kestrel_tests
         tests/index_store_test.cpp
+        tests/indexer_test.cpp
         tests/path_filter_test.cpp
         tests/smoke_test.cpp
         tests/tokenizer_test.cpp
