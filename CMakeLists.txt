@@ -14,6 +14,7 @@ option(KESTREL_BUILD_TESTS "Build Kestrel unit tests" ON)
 
 # --- Core static library ---
 add_library(kestrel_core STATIC
+    src/core/path_filter.cpp
     src/core/tokenizer.cpp
     src/core/version.cpp
 )
@@ -59,6 +60,7 @@ if(KESTREL_BUILD_TESTS)
     enable_testing()
 
     add_executable(kestrel_tests
+        tests/path_filter_test.cpp
         tests/smoke_test.cpp
         tests/tokenizer_test.cpp
     )
